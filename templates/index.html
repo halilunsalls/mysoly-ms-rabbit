@@ -1742,6 +1742,18 @@
     _mmrTimer = setTimeout(mermaidRender, 600);
   }
 
+  // Catch içinde bu let'lere yazmak, try'daki await'ten sonra Chromium'da
+  // "Cannot access before initialization" fırlatıyor. Atama ayrı fonksiyonda.
+  function _mmrDropSvg() {
+    _mmrSvgEl = null;
+    _mmrSvgW = 0;
+    _mmrSvgH = 0;
+    _mmrScale = 1;
+    _mmrPanX = 0;
+    _mmrPanY = 0;
+    _mmrApply();
+  }
+
   async function mermaidRender() {
     const raw = document.getElementById('mmr-input').value.trim();
     if (!raw) { mmrReset(); return; }
@@ -1788,8 +1800,7 @@
     } catch (err) {
       diagramEl.innerHTML = `<div class="mmr-err">Mermaid hatası:\n${err?.message ?? String(err)}</div>`;
       emptyEl.style.display = 'none';
-      _mmrSvgW = 0; _mmrSvgH = 0;
-      _mmrScale = 1; _mmrPanX = 0; _mmrPanY = 0; _mmrApply();
+      _mmrDropSvg();
     }
   }
 
