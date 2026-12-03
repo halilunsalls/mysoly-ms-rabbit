@@ -166,6 +166,7 @@
     #json-editor { display: none; }
     .field input:focus, .field textarea:focus { border-color: rgba(255,107,53,.55); }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
     .send-btn {
       height: 36px; border: none; border-radius: 999px;
       background: var(--accent); color: #fff; font-weight: 700;
@@ -258,7 +259,7 @@
       <span class="status" id="status"></span>
     </div>
     <div class="body">
-      <div class="row">
+      <div class="row cols-3">
         <div class="field">
           <label>Service</label>
           <input id="service" value="ms_flow" oninput="renderNames()"/>
@@ -267,6 +268,10 @@
           <label>Pipeline</label>
           <input id="pipeline" value="careons_take_plan" oninput="renderNames()"/>
         </div>
+        <div class="field">
+          <label>Version</label>
+          <input id="version" placeholder="boş = varsayılan"/>
+        </div>
       </div>
       <div class="field">
         <label>prod_name</label>
@@ -274,7 +279,7 @@
       </div>
       <div class="qname"><span>LISTEN</span><b id="listen-name">ms_flow_local_careons_take_plan_listen</b></div>
       <div class="qname"><span>PUBLISH</span><b id="publish-name">ms_flow_local_careons_take_plan_publish</b></div>
-      <p class="hint">Send listen kuyruğuna yazar. Worker mesajı oradan alır; biten zarf publish kuyruğundadır. Check mesajı silmez, Consume alır. Env, worker’daki <code>RABBIT_ENV_PREFIX</code> ile aynı olmalı. Aşağıdaki nesne zarftaki <code>data.input</code> olur.</p>
+      <p class="hint">Send listen kuyruğuna yazar. Worker mesajı oradan alır; biten zarf publish kuyruğundadır. Check mesajı silmez, Consume alır. Env, worker’daki <code>RABBIT_ENV_PREFIX</code> ile aynı olmalı. Kuyruk adı ürün klasörüdür (<code>careons_zorgplan</code>). <code>careons_zorgplan_v2</code> bir listen kuyruğu değildir; o ad yalnız RPC konsolunda ve sürüm yazılmadan kullanılır. Version boşsa zarfa yazılmaz ve ürünün varsayılan sürümü çalışır. Doluysa <code>data.version</code> olur, <code>input</code> içine girmez. Aşağıdaki nesne zarftaki <code>data.input</code> olur.</p>
       <div class="field grow">
         <label>Input</label>
         <div class="json-box">
@@ -557,6 +562,7 @@ async function runQueue() {
         ...queueBody(),
         input,
         prod_name: document.getElementById('prod').value.trim() || 'careons',
+        version: document.getElementById('version').value.trim(),
         dry_run: false,
       }),
     });

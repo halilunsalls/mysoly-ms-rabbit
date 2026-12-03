@@ -201,10 +201,19 @@ Dedicated pipeline kuyruğu. Ortak `pipeline` RPC’sinden ayrıdır.
 
 1. Üst çubuktan **Queues** veya http://localhost:8005/queues
 2. Env, worker’daki `RABBIT_ENV_PREFIX` ile aynı olsun (`local` → `ms_flow_local_{pipeline}_listen`)
-3. Pipeline adı serbesttir (varsayılan `careons_take_plan`). **Input** bir JSON nesnesidir ve listen zarfında `data.input` olarak gider
+3. Pipeline adı ürün klasörüdür (varsayılan `careons_take_plan`). **Version** boşsa zarfa yazılmaz ve o ürünün varsayılan sürümü çalışır; doluysa `data.version` olur. **Input** bir JSON nesnesidir ve listen zarfında `data.input` olarak gider. `careons_zorgplan_v2` gibi eski bir ad listen kuyruğu değildir
 4. **Send** metni yalnızca `{service}_{env}_{pipeline}_listen` kuyruğuna yazar. Publish kuyruğundan mesaj çekmez
 5. Gönderilen zarf **Request** sütununda durur. Worker bitince sonuç **Publish** sütunundadır. Listen kuyruğu ekranda bakılmaz; worker mesajı oradan alır
 6. **Check** publish kuyruğundaki mesajları gösterir ve geri bırakır; ack edilmez. En yeni kayıt üsttedir. Satıra tıklayınca JSON açılır. **Consume** yalnızca o mesajı ack eder ve kuyruktan düşürür
+
+## Pipeline sürümü
+
+`pipeline.run` ve `pipeline.diagram` gövdesinde `version`, `pipeline` ile aynı seviyededir; `input` içine yazılmaz.
+
+- `version` boş veya yoksa motor `pipe.json` içindeki `default` sürümü çalıştırır. `pipeline` bir `sub-pipe-name` ise (örneğin `careons_zorgplan_v2`) o kayıt ürünü ve sürümü seçer (`careons_zorgplan` / `v2`). Asenkron cevap kuyruğu gönderilen adı korur.
+- `version` doluysa ad gerçek ürün klasörü olmalıdır. `careons_zorgplan` ve `v2` o grafiği çalıştırır. Eski adla birlikte bir sürüm göndermek `404` / `NOT_FOUND` döner.
+- `pipeline.list` her ürünü `{name, default, versions, has_settings}` olarak döner.
+- Dedicated listen kuyruğunun adı ürün klasörüdür. Gövdedeki `pipeline` yok sayılır ve `sub-pipe-name` çözülmez. Sürüm `data.version` alanındadır; boşsa o ürünün varsayılanı çalışır. Chat isteği sürüm taşımaz.
 
 ---
 
@@ -403,7 +412,7 @@ mysoly-ms-rabbit/
 └── README.md
 ```
 
-`app_backend/` buradaki `KNOWN_ROUTES` ile mikroservis router’ını hizalı tutmak içindir. `db`, `engine` ve pipeline tanımları bu repoda yoktur; gerçek motor `ms-mysoly-flow` içindedir.
+`app_backend/` buradaki `KNOWN_ROUTES` ile mikroservis router’ını hizalı tutmak içindir. `db`, `engine` ve pipeline tanımları bu repoda yoktur; gerçek motor `ms-mysoly-flow` içindedir. Canlı sürüm sözleşmesi `ms-mysoly-flow` router’ındadır. Bu kopya sürüm çözmez ve `pipelines/<ad>/flow.json` yolunu kullanır.
 
 Yeni bir rota eklenecekse:
 

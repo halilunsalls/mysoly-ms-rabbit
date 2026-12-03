@@ -560,11 +560,13 @@
     #mmr-diagram {
       position: absolute;
       top: 0; left: 0;
+      /* Body text is near-white. HTML labels inside foreignObject inherit it
+         and disappear on the light canvas. */
+      color: #1e293b;
     }
     #mmr-diagram svg {
       display: block;
       max-width: none !important;
-      height: auto;
     }
     .mmr-empty {
       position: absolute; inset: 0;
@@ -578,12 +580,13 @@
     .mmr-err {
       position: absolute; top: 50%; left: 50%;
       transform: translate(-50%,-50%);
-      color: var(--red); font-family: var(--mono);
-      font-size: .78rem; background: rgba(239,68,68,.08);
-      border: 1px solid rgba(239,68,68,.2);
+      color: #991b1b; font-family: var(--mono);
+      font-size: .78rem; background: #fff1f2;
+      border: 1px solid #fecaca;
       border-radius: 6px; padding: 10px 14px;
-      white-space: pre-wrap; word-break: break-all;
-      max-width: 520px;
+      white-space: pre-wrap; word-break: break-word;
+      max-width: min(720px, calc(100vw - 48px));
+      max-height: 50vh; overflow: auto;
     }
 
     /* Üst çubuk */
@@ -1458,15 +1461,35 @@
   pingRabbitMQ();
 </script>
 
+<script>
+  // Monaco's loader.js installs an AMD define(). Mermaid's UMD build detects
+  // it, calls define() instead of setting window.mermaid, and Monaco rejects
+  // that anonymous define — so the viewer never gets a mermaid global.
+  window.__keepAmdDefine = window.define;
+  window.define = undefined;
+</script>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 <script>
+  if (window.__keepAmdDefine) {
+    window.define = window.__keepAmdDefine;
+    delete window.__keepAmdDefine;
+  }
+
   mermaid.initialize({
     startOnLoad: false,
     theme: 'default',
     securityLevel: 'loose',
+    suppressErrorRendering: true,
     // Pipeline/chat diagrams often exceed Mermaid's defaults (50k chars / 500 edges).
     maxTextSize: 10_000_000,
     maxEdges: 10_000,
+    flowchart: {
+      // Default useMaxWidth writes width="100%" and a viewBox far wider than
+      // the drawing (the error graphic puts its text at x=1440). Pixel size
+      // lets the viewer fit the real diagram.
+      useMaxWidth: false,
+      htmlLabels: true,
+    },
   });
 
   function openMarkdownWith(mdText) {
@@ -1578,10 +1601,12 @@
   }
 
   // ─── Zoom / Pan state ────────────────────────────────────────────────────
-  let _mmrScale = 1, _mmrPanX = 0, _mmrPanY = 0;
-  let _mmrDrag  = null;   // { startX, startY, originX, originY }
-  let _mmrSvgW  = 0, _mmrSvgH = 0;  // SVG'nin doğal (1x) piksel boyutu
-  let _mmrSvgEl = null;              // aktif SVG elementi
+  // var, not let: Chromium throws "Cannot access before initialization"
+  // if an async try assigns these after await and the catch touches them too.
+  var _mmrScale = 1, _mmrPanX = 0, _mmrPanY = 0;
+  var _mmrDrag  = null;   // { startX, startY, originX, originY }
+  var _mmrSvgW  = 0, _mmrSvgH = 0;  // SVG'nin doğal (1x) piksel boyutu
+  var _mmrSvgEl = null;              // aktif SVG elementi
 
   function _mmrApply() {
     // SVG'yi hedef boyuta doğrudan yeniden render et → her zaman keskin
@@ -1596,11 +1621,20 @@
       Math.round(_mmrScale * 100) + '%';
   }
 
+  function _mmrPxAttr(svg, name) {
+    const raw = svg.getAttribute(name);
+    if (raw == null) return NaN;
+    const text = String(raw).trim();
+    // "100%" parses as 100 and squashes a multi-thousand-px viewBox.
+    if (!text || /%$/.test(text)) return NaN;
+    const n = parseFloat(text);
+    return n > 0 ? n : NaN;
+  }
+
   // SVG'nin kısıtsız doğal boyutunu oku (mermaid width/height attr veya viewBox'tan)
   function _mmrReadNaturalSize(svg) {
-    // mermaid, SVG'ye width/height attr yazar — sayısal değerler en güvenilir kaynak
-    let w = parseFloat(svg.getAttribute('width'));
-    let h = parseFloat(svg.getAttribute('height'));
+    let w = _mmrPxAttr(svg, 'width');
+    let h = _mmrPxAttr(svg, 'height');
     if (w > 0 && h > 0) return { w, h };
 
     // viewBox varsa onu kullan
@@ -1742,8 +1776,6 @@
     _mmrTimer = setTimeout(mermaidRender, 600);
   }
 
-  // Catch içinde bu let'lere yazmak, try'daki await'ten sonra Chromium'da
-  // "Cannot access before initialization" fırlatıyor. Atama ayrı fonksiyonda.
   function _mmrDropSvg() {
     _mmrSvgEl = null;
     _mmrSvgW = 0;
@@ -1794,9 +1826,9 @@
         svgEl.setAttribute('height', nat.h);
       }
 
-      // Sıfırla ve sığdır
+      // Sıfırla ve sığdır. İki frame: SVG layout'u width/height yazıldıktan sonra gelsin.
       _mmrScale = 1; _mmrPanX = 0; _mmrPanY = 0;
-      setTimeout(mmrFit, 600);
+      requestAnimationFrame(() => requestAnimationFrame(mmrFit));
     } catch (err) {
       diagramEl.innerHTML = `<div class="mmr-err">Mermaid hatası:\n${err?.message ?? String(err)}</div>`;
       emptyEl.style.display = 'none';

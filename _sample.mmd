@@ -1,0 +1,244 @@
+flowchart TD
+
+    %% compact: 69 nodes -> 59
+
+    classDef agent       fill:#dbeafe,stroke:#3b82f6,color:#1e40af,font-weight:bold
+    classDef lookup      fill:#fef3c7,stroke:#f59e0b,color:#92400e
+    classDef fillEmpty   fill:#f3f4f6,stroke:#9ca3af,color:#374151
+    classDef output      fill:#dcfce7,stroke:#22c55e,color:#166534,font-weight:bold
+    classDef outputKey   fill:#f0fdf4,stroke:#86efac,color:#166534,font-size:12px
+    classDef startNode   fill:#6366f1,stroke:#4338ca,color:#ffffff,font-weight:bold
+    classDef endNode     fill:#f43f5e,stroke:#be123c,color:#ffffff,font-weight:bold
+    classDef tool        fill:#ede9fe,stroke:#7c3aed,color:#4c1d95,font-weight:bold
+    classDef passthrough fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e,font-style:italic
+    classDef dbQuery     fill:#fdf4ff,stroke:#a855f7,color:#581c87,font-weight:bold
+    classDef staticSql   fill:#fff1f2,stroke:#f43f5e,color:#881337,font-weight:bold
+    classDef loop        fill:#fef9c3,stroke:#ca8a04,color:#713f12,font-weight:bold
+    classDef map         fill:#ecfeff,stroke:#0891b2,color:#164e63,font-weight:bold
+    classDef exception   fill:#fef2f2,stroke:#dc2626,color:#7f1d1d,font-weight:bold
+    classDef rag         fill:#f0fdf4,stroke:#16a34a,color:#14532d,font-weight:bold
+    classDef schema      fill:#f8fafc,stroke:#475569,color:#1e293b,font-weight:bold
+
+    __START__((START)):::startNode --> in_prepare
+
+    in_prepare[/"🔧 in_prepare<br/>tool: in_prepare"/]:::tool
+    in_prepare -->|"has_input_error == 'yes'"| exc_raise
+    in_prepare -.-> load_catalog_sql
+
+    load_catalog_sql[("🗃️ load_catalog_sql")]:::staticSql
+    load_catalog_sql -->|"static_query_ready == False"| exc_raise
+    load_catalog_sql -.-> run_catalog_query
+
+    run_catalog_query[("🗄️ run_catalog_query<br/>db: careons_zorgplan<br/>sql_key: sql_query<br/>max_rows: 100000")]:::dbQuery
+    run_catalog_query -->|"sql_status == 'error'"| exc_raise
+    run_catalog_query -.-> in_load_catalogs
+
+    in_load_catalogs[/"🔧 in_load_catalogs<br/>tool: in_load_catalogs"/]:::tool
+    in_load_catalogs -->|"has_catalog == 'no'"| exc_raise
+    in_load_catalogs -->|"has_fixed_actions == 'no'"| exc_raise
+    in_load_catalogs -->|"needs_begin_date_lookup == 'yes'"| load_begin_date_sql
+    in_load_catalogs -.-> load_evaluation_sql
+
+    load_begin_date_sql[("🗃️ load_begin_date_sql")]:::staticSql
+    load_begin_date_sql -->|"static_query_ready == False"| exc_raise
+    load_begin_date_sql -.-> run_begin_date_query
+
+    run_begin_date_query[("🗄️ run_begin_date_query<br/>db: careons_zorgplan<br/>sql_key: sql_query<br/>max_rows: 1")]:::dbQuery
+    run_begin_date_query -->|"sql_status == 'error'"| exc_raise
+    run_begin_date_query -.-> in_resolve_begin_date
+
+    in_resolve_begin_date[/"🔧 in_resolve_begin_date<br/>tool: in_resolve_begin_date"/]:::tool
+    in_resolve_begin_date -.-> load_evaluation_sql
+
+    load_evaluation_sql[("🗃️ load_evaluation_sql")]:::staticSql
+    load_evaluation_sql -->|"static_query_ready == False"| exc_raise
+    load_evaluation_sql -.-> run_evaluation_query
+
+    run_evaluation_query[("🗄️ run_evaluation_query<br/>db: careons_zorgplan<br/>sql_key: sql_query<br/>max_rows: 1000")]:::dbQuery
+    run_evaluation_query -.-> in_load_evaluation
+
+    in_load_evaluation[/"🔧 in_load_evaluation<br/>tool: in_load_evaluation"/]:::tool
+    in_load_evaluation -.-> load_reports_sql
+
+    load_reports_sql[("🗃️ load_reports_sql")]:::staticSql
+    load_reports_sql -->|"static_query_ready == False"| exc_raise
+    load_reports_sql -.-> run_reports_query
+
+    run_reports_query[("🗄️ run_reports_query<br/>db: careons_zorgplan<br/>sql_key: sql_query<br/>max_rows: 100000")]:::dbQuery
+    run_reports_query -->|"sql_status == 'error'"| exc_raise
+    run_reports_query -.-> src_normalize
+
+    src_normalize[/"🔧 src_normalize<br/>tool: src_normalize"/]:::tool
+    src_normalize -->|"has_report_rows == 'no'"| exc_raise
+    src_normalize -->|"all_summaries_blank == 'yes'"| exc_raise
+    src_normalize -->|"has_source_chunks == 'no'"| exc_raise
+    src_normalize -.-> src_eval_cut
+
+    src_eval_cut[/"🔧 src_eval_cut<br/>tool: src_eval_cut"/]:::tool
+    src_eval_cut -->|"eval_skip_sources == 'yes'"| eval_seed
+    src_eval_cut -.-> src_stamp
+
+    src_stamp[/"🔧 src_stamp<br/>tool: src_stamp"/]:::tool
+    src_stamp -->|"has_sources == 'no'"| exc_raise
+    src_stamp -.-> src_pack
+
+    src_pack[/"🔧 src_pack<br/>tool: src_pack"/]:::tool
+    src_pack -->|"has_sources == 'no'"| exc_raise
+    src_pack -.-> turns
+
+    turns{"🔁 turns<br/>while: has_remaining == 'yes'<br/>max: $config.max_turns<br/>index: turn_index"}:::loop
+    turns ==>|"body"| turn_scope
+    turns -->|"has_evaluation == 'yes'"| eval_seed
+    turns -.-> target_plan
+
+    turn_scope[/"🔧 turn_scope<br/>tool: route_scope"/]:::tool
+    turn_scope -->|"has_turn_sources == 'no'"| fact_ledger
+    turn_scope -.-> turn_router
+
+    turn_router("🤖 turn_router<br/>agent: 1_domain_router"):::agent
+    turn_router -.-> route_store
+
+    route_store[/"🔧 route_store<br/>tool: route_store"/]:::tool
+    route_store -.-> route_merge
+
+    route_merge[/"🔧 route_merge<br/>tool: route_merge"/]:::tool
+    route_merge -->|"has_focus_work == 'no'"| focus_join
+    route_merge -.-> focus_split
+
+    focus_split{"🔀 focus_split<br/>each: focus_domains<br/>item: domain_name"}:::map
+    focus_split ==>|"body"| focus_scope
+    focus_split -.-> focus_join
+
+    focus_scope[/"🔧 focus_scope<br/>tool: route_focus_scope"/]:::tool
+    focus_scope -->|"current_focus_ready == 'no'"| focus_store
+    focus_scope -.-> focus_router
+
+    focus_router("🤖 focus_router<br/>agent: 2_focus_router"):::agent
+    focus_router -.-> focus_store
+
+    focus_store[/"🔧 focus_store<br/>tool: route_focus_store"/]:::tool
+    focus_store -.->|"continue"| focus_split
+
+    focus_join[/"🔧 focus_join<br/>tool: focus_join"/]:::tool
+    focus_join -.-> fact_plan
+
+    fact_plan[/"🔧 fact_plan<br/>tool: fact_plan"/]:::tool
+    fact_plan -->|"has_fact_work == 'no'"| fact_ledger
+    fact_plan -.-> fact_extracts
+
+    fact_extracts{"🔀 fact_extracts<br/>each: fact_jobs<br/>index: job_index"}:::map
+    fact_extracts ==>|"body"| fact_scope
+    fact_extracts -.-> fact_ledger
+
+    fact_scope[/"🔧 fact_scope<br/>tool: fact_scope"/]:::tool
+    fact_scope -->|"current_fact_ready == 'no'"| fact_store
+    fact_scope -.-> fact_extract
+
+    fact_extract("🤖 fact_extract<br/>agent: 3_fact_extract"):::agent
+    fact_extract -.-> fact_store
+
+    fact_store[/"🔧 fact_store<br/>tool: fact_store"/]:::tool
+    fact_store -.->|"continue"| fact_extracts
+
+    fact_ledger[/"🔧 fact_ledger<br/>tool: fact_ledger"/]:::tool
+    fact_ledger -.->|"continue"| turns
+
+    target_plan[/"🔧 target_plan<br/>tool: target_plan"/]:::tool
+    target_plan -->|"has_target_work == 'no'"| target_join
+    target_plan -.-> target_routes
+
+    target_routes{"🔀 target_routes<br/>each: target_jobs<br/>index: job_index"}:::map
+    target_routes ==>|"body"| target_scope
+    target_routes -.-> target_join
+
+    target_scope[/"🔧 target_scope<br/>tool: target_scope"/]:::tool
+    target_scope -->|"current_target_ready == 'no'"| target_store
+    target_scope -.-> target_router
+
+    target_router("🤖 target_router<br/>agent: 4_target_router"):::agent
+    target_router -.-> target_store
+
+    target_store[/"🔧 target_store<br/>tool: target_store"/]:::tool
+    target_store -.->|"continue"| target_routes
+
+    target_join[/"🔧 target_join<br/>tool: target_join"/]:::tool
+    target_join -.-> action_slots_scope
+
+    action_slots_scope[/"🔧 action_slots_scope<br/>tool: action_slots_scope"/]:::tool
+    action_slots_scope -->|"has_action_slots == 'no'"| write_plan
+    action_slots_scope -.-> action_slots
+
+    action_slots("🤖 action_slots<br/>agent: 5_action_slots"):::agent
+    action_slots -.-> action_slots_store
+
+    action_slots_store[/"🔧 action_slots_store<br/>tool: action_slots_store"/]:::tool
+    action_slots_store -.-> write_plan
+
+    write_plan[/"🔧 write_plan<br/>tool: write_plan"/]:::tool
+    write_plan -->|"has_write_work == 'no'"| write_join
+    write_plan -.-> target_writes
+
+    target_writes{"🔀 target_writes<br/>each: write_jobs<br/>index: job_index"}:::map
+    target_writes ==>|"body"| write_scope
+    target_writes -.-> write_join
+
+    write_scope[/"🔧 write_scope<br/>tool: write_scope"/]:::tool
+    write_scope -->|"current_write_ready == 'no'"| write_store
+    write_scope -->|"current_write_kind == 'continue'"| situation_continue
+    write_scope -.-> situation_write
+
+    situation_continue("🤖 situation_continue<br/>agent: 11_situation_continue"):::agent
+    situation_continue -.-> action_write
+
+    situation_write("🤖 situation_write<br/>agent: 6_situation_write"):::agent
+    situation_write -.-> action_write
+
+    action_write("🤖 action_write<br/>agent: 7_action_write"):::agent
+    action_write -.-> write_store
+
+    write_store[/"🔧 write_store<br/>tool: write_store"/]:::tool
+    write_store -.->|"continue"| target_writes
+
+    write_join[/"🔧 write_join<br/>tool: write_join"/]:::tool
+    write_join -.-> plan_assemble
+
+    eval_seed[/"🔧 eval_seed<br/>tool: eval_seed"/]:::tool
+    eval_seed -->|"eval_skip_sources == 'yes'"| action_slots_scope
+    eval_seed -->|"has_facts != 'yes'"| action_slots_scope
+    eval_seed -.-> eval_new_scope
+
+    eval_new_scope[/"🔧 eval_new_scope<br/>tool: eval_new_scope"/]:::tool
+    eval_new_scope -->|"eval_new_ready == 'no'"| action_slots_scope
+    eval_new_scope -.-> eval_new_targets
+
+    eval_new_targets("🤖 eval_new_targets<br/>agent: 12_eval_new_targets"):::agent
+    eval_new_targets -.-> eval_new_store
+
+    eval_new_store[/"🔧 eval_new_store<br/>tool: eval_new_store"/]:::tool
+    eval_new_store -.-> action_slots_scope
+
+    plan_assemble[/"🔧 plan_assemble<br/>tool: plan_assemble"/]:::tool
+    plan_assemble -.-> out_validate
+
+    out_validate[/"🔧 out_validate<br/>tool: out_validate"/]:::tool
+    out_validate -.-> out_project
+
+    out_project[/"🔧 out_project<br/>tool: out_project"/]:::tool
+    out_project -->|"has_plan_content == 'no'"| exc_raise
+    out_project -.-> finalize
+
+    exc_raise[["⛔ exc_raise<br/>×11"]]:::exception
+    exc_raise -.-> in_emit_empty
+
+    in_emit_empty[/"🔧 in_emit_empty<br/>tool: in_emit_empty"/]:::tool
+    in_emit_empty -.-> finalize
+
+    finalize{{"📤 finalize"}}:::output
+    PO__finalize__data["data"]:::outputKey
+    finalize --> PO__finalize__data
+    PO__finalize__data -.-> END
+    PO__finalize__status["status"]:::outputKey
+    finalize --> PO__finalize__status
+    PO__finalize__status -.-> END
+
+    END((END)):::endNode

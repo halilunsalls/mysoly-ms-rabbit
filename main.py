@@ -72,10 +72,15 @@ KNOWN_ROUTES: dict[str, dict] = {
     # ── Pipeline ───────────────────────────────────────────────────────────
     "pipeline.run": {
         "queue": "pipeline", "pattern": "run",
-        "desc": "Run a pipeline (triggered_by=rabbit on server)",
+        "desc": (
+            "Run a pipeline. version sits beside pipeline, not inside input. "
+            "Blank uses the pipe.json default, or a sub-pipe-name when pipeline "
+            "is an old request name. A filled version addresses the product folder only."
+        ),
         "http": "POST /run",
         "template": {
             "pipeline": "my_pipeline",
+            "version": "",
             "input": {"user_message": "Hello"},
             "prod_name": "default",
             "account_id": "account_1",
@@ -92,9 +97,13 @@ KNOWN_ROUTES: dict[str, dict] = {
     },
     "pipeline.diagram": {
         "queue": "pipeline", "pattern": "diagram",
-        "desc": "Get pipeline Mermaid diagram",
+        "desc": (
+            "Get a pipeline Mermaid diagram. version sits beside pipeline. "
+            "Blank uses the pipe.json default, or a sub-pipe-name when pipeline "
+            "is an old request name. A filled version addresses the product folder only."
+        ),
         "http": "GET /pipelines/{name}/diagram",
-        "template": {"pipeline": "my_pipeline", "format": "json"},
+        "template": {"pipeline": "my_pipeline", "version": "", "format": "json"},
         "capture": [],
     },
     # ── Chat (matches router _ROUTES order) ───────────────────────────────
@@ -145,6 +154,7 @@ class QueueRunRequest(BaseModel):
     service: str = "ms_flow"
     env_prefix: str = ""
     dry_run: bool = False
+    version: str = ""
 
 
 class QueuePeekRequest(BaseModel):
@@ -352,18 +362,23 @@ async def send_message(req: SendRequest):
 
 @app.post("/api/queue/run")
 async def queue_run(req: QueueRunRequest):
-    """Publish one listen-queue job. ``input`` is sent as ``data.input``."""
+    """Publish one listen-queue job.
+
+    ``input`` is ``data.input``. A blank ``version`` is left out of the
+    envelope; a filled one is ``data.version``, beside ``input``.
+    """
     listen, publish = _dedicated_names(req.service, req.env_prefix, req.pipeline)
     run_id = str(uuid.uuid4())
-    envelope = {
-        "pattern": "run",
-        "data": {
-            "prod_name": req.prod_name.strip() or "default",
-            "run_id": run_id,
-            "dry_run": req.dry_run,
-            "input": req.input if isinstance(req.input, dict) else {},
-        },
+    data = {
+        "prod_name": req.prod_name.strip() or "default",
+        "run_id": run_id,
+        "dry_run": req.dry_run,
+        "input": req.input if isinstance(req.input, dict) else {},
     }
+    version = req.version.strip()
+    if version:
+        data["version"] = version
+    envelope = {"pattern": "run", "data": data}
     body = json.dumps(envelope).encode()
 
     try:
